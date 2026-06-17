@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # MiVestimenta
 
 Probador virtual con IA (simulada) para tiendas de ropa online. MVP frontend: el usuario elige una prenda, toca "Probármelo", sube una foto y ve un resultado simulado.
@@ -65,3 +66,6 @@ El número/link de WhatsApp se centraliza en
 
 En esta demo la foto **no se guarda ni se sube a ningún servidor**: se procesa solo en el
 navegador (preview local con `URL.createObjectURL`, liberada con `URL.revokeObjectURL`).
+=======
+# vestIA
+>>>>>>> a3f44fb8e4bc875e9c30f26933f59833313baaca
