@@ -1,5 +1,6 @@
 import type { TryOnRequest } from '@/domain/try-on/TryOnRequest';
 import type { TryOnResult } from '@/domain/try-on/TryOnResult';
+import { getAnonymousSessionId } from '@/shared/session/anonymousSession';
 import type { TryOnService } from './TryOnService';
 
 const DEFAULT_API_URL = 'http://localhost:3001';
@@ -30,6 +31,7 @@ export class BackendTryOnService implements TryOnService {
     formData.append('userPhoto', request.userPhoto);
     formData.append('garmentId', request.garmentId);
     formData.append('garmentImageUrl', request.garmentImageUrl);
+    formData.append('sessionId', getAnonymousSessionId());
     if (request.optionalPrompt) {
       formData.append('optionalPrompt', request.optionalPrompt);
     }

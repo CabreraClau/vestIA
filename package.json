@@ -9,11 +9,13 @@
     "build": "tsc -b && vite build",
     "check:server": "tsc -p tsconfig.server.json --noEmit",
     "preview": "vite preview",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "seed:demo": "tsx server/scripts/seedDemoData.ts"
   },
   "dependencies": {
     "@react-three/drei": "^9.114.0",
     "@react-three/fiber": "^8.17.10",
+    "@supabase/supabase-js": "^2.108.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.0",

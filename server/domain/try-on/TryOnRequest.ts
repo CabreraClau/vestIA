@@ -19,4 +19,6 @@ export interface TryOnRequest {
   garmentId: string;
   garmentImageUrl: string;
   optionalPrompt?: string;
+  /** Identificador anónimo de sesión del cliente (para correlacionar el funnel). */
+  sessionId?: string;
 }

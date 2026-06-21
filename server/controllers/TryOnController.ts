@@ -20,31 +20,32 @@ export class TryOnController {
 
   // Arrow function para preservar el `this` al usarse como handler de Express.
   handleTryOn = async (req: Request, res: Response): Promise<void> => {
-    const requestId = createRequestId();
-
     try {
       const request = this.buildRequest(req);
 
       // Solo metadatos NO sensibles; nunca el buffer de la imagen.
       const meta = this.temporaryStorage.describeSafely(request.userPhoto);
-      console.log(
-        `[try-on] ${requestId} recibido (mime=${meta.mimeType}, ${meta.sizeBytes} bytes)`,
-      );
+      console.log(`[try-on] recibido (mime=${meta.mimeType}, ${meta.sizeBytes} bytes)`);
 
-      const result = await this.generateTryOn.execute(request);
+      // El requestId real lo decide el caso de uso: id de try_on_requests cuando
+      // hay persistencia, o un uuid generado en modo mock puro.
+      const outcome = await this.generateTryOn.execute(request);
 
-      if (result.status === 'error') {
-        res.status(502).json({ requestId, status: 'error', message: result.message });
+      if (outcome.status === 'error') {
+        res
+          .status(502)
+          .json({ requestId: outcome.requestId, status: 'error', message: outcome.message });
         return;
       }
 
       res.status(200).json({
-        requestId,
+        requestId: outcome.requestId,
         status: 'success',
-        resultImageUrl: result.resultImageUrl,
-        message: result.message,
+        resultImageUrl: outcome.resultImageUrl,
+        message: outcome.message,
       });
     } catch (error) {
+      const requestId = createRequestId();
       const isAppError = error instanceof AppError;
       const statusCode = isAppError ? error.statusCode : 500;
       const message = isAppError
@@ -71,6 +72,10 @@ export class TryOnController {
       typeof req.body.optionalPrompt === 'string' && req.body.optionalPrompt.trim().length > 0
         ? req.body.optionalPrompt.trim()
         : undefined;
+    const sessionId =
+      typeof req.body.sessionId === 'string' && req.body.sessionId.trim().length > 0
+        ? req.body.sessionId.trim()
+        : undefined;
 
     if (!garmentId) {
       throw new AppError('Falta el identificador de la prenda.', 400);
@@ -88,6 +93,7 @@ export class TryOnController {
       garmentId,
       garmentImageUrl,
       optionalPrompt,
+      sessionId,
     };
   }
 }
