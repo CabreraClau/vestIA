@@ -1,5 +1,4 @@
-import type { AiImageProvider } from './AiImageProvider.js';
-import type { TryOnRequest } from '../../domain/try-on/TryOnRequest.js';
+import type { AiImageProvider, AiTryOnInput } from './AiImageProvider.js';
 import type { TryOnResult } from '../../domain/try-on/TryOnResult.js';
 
 const SIMULATED_DELAY_MS = 1500;
@@ -13,7 +12,10 @@ const SIMULATED_DELAY_MS = 1500;
  * - NO guarda archivos: el buffer recibido se ignora y se descarta con el request.
  */
 export class MockAiImageProvider implements AiImageProvider {
-  async generateTryOnImage(input: TryOnRequest): Promise<TryOnResult> {
+  readonly name = 'mock' as const;
+  readonly model = 'mock';
+
+  async generateTryOnImage(input: AiTryOnInput): Promise<TryOnResult> {
     await delay(SIMULATED_DELAY_MS);
 
     return {

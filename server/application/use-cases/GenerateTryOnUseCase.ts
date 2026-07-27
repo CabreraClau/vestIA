@@ -1,101 +1,100 @@
-import type { AiImageProvider } from '../../infrastructure/ai/AiImageProvider.js';
-import type { TryOnRequest } from '../../domain/try-on/TryOnRequest.js';
-import type { GarmentRepository } from '../../infrastructure/database/repositories/GarmentRepository.js';
-import type { TryOnRequestRepository } from '../../infrastructure/database/repositories/TryOnRequestRepository.js';
-import type { AnalyticsEventRepository } from '../../infrastructure/database/repositories/AnalyticsEventRepository.js';
+import type { TryOnGarmentCatalog } from '../ports/TryOnGarmentCatalog.js';
 import type { AnalyticsEventType } from '../../domain/analytics/AnalyticsEvent.js';
+import type { TryOnRequest } from '../../domain/try-on/TryOnRequest.js';
+import type { AiImageProvider } from '../../infrastructure/ai/AiImageProvider.js';
+import type { AnalyticsEventRepository } from '../../infrastructure/database/repositories/AnalyticsEventRepository.js';
+import type { TryOnRequestRepository } from '../../infrastructure/database/repositories/TryOnRequestRepository.js';
+import { AppError } from '../../shared/errors/AppError.js';
 import { createRequestId } from '../../shared/utils/createRequestId.js';
 
-/**
- * Dependencias de persistencia. Se inyectan SOLO cuando Supabase está
- * configurado; si es `null`, el caso de uso funciona como mock puro.
- */
 export interface TryOnPersistence {
-  garmentRepository: GarmentRepository;
   tryOnRequestRepository: TryOnRequestRepository;
   analyticsEventRepository: AnalyticsEventRepository;
 }
 
-/** Salida del caso de uso. `requestId` es el id real de try_on_requests cuando se persiste. */
 export interface GenerateTryOnOutcome {
   requestId: string;
   status: 'success' | 'error';
   resultImageUrl?: string;
+  retryAfterMs?: number;
   message: string;
 }
 
 /**
- * Caso de uso: generar una prueba virtual.
- *
- * - Sin persistencia (Supabase no configurado): ejecuta el provider mock y
- *   devuelve un requestId generado, sin tocar la base.
- * - Con persistencia: registra try_on_requests (processing -> succeeded/failed)
- *   y eventos de analítica. Si Supabase falla en cualquier punto, hace fallback
- *   al flujo mock SIN persistencia, devolviendo una respuesta segura y logueando
- *   un warning (sin exponer detalles internos al cliente).
+ * Resuelve una prenda confiable, registra trazabilidad cuando corresponde y
+ * llama exactamente una vez al proveedor seleccionado.
  */
 export class GenerateTryOnUseCase {
-  private readonly aiImageProvider: AiImageProvider;
-  private readonly persistence: TryOnPersistence | null;
-
-  constructor(aiImageProvider: AiImageProvider, persistence: TryOnPersistence | null = null) {
-    this.aiImageProvider = aiImageProvider;
-    this.persistence = persistence;
-  }
+  constructor(
+    private readonly aiImageProvider: AiImageProvider,
+    private readonly garmentCatalog: TryOnGarmentCatalog,
+    private readonly persistence: TryOnPersistence | null = null,
+  ) {}
 
   async execute(request: TryOnRequest): Promise<GenerateTryOnOutcome> {
-    if (!this.persistence) {
-      return this.runMockOnly(request);
-    }
-
-    try {
-      return await this.runWithPersistence(request, this.persistence);
-    } catch (error) {
-      // Supabase falló (lookup o creación del registro): fallback a mock puro.
-      logSafeWarning('fallback a mock por error de persistencia', error);
-      return this.runMockOnly(request);
-    }
-  }
-
-  /** Flujo mock sin tocar Supabase. */
-  private async runMockOnly(request: TryOnRequest): Promise<GenerateTryOnOutcome> {
-    const result = await this.aiImageProvider.generateTryOnImage(request);
-    return {
-      requestId: createRequestId(),
-      status: result.status === 'success' ? 'success' : 'error',
-      resultImageUrl: result.resultImageUrl,
-      message: result.message,
-    };
-  }
-
-  /** Flujo completo con persistencia en Supabase. */
-  private async runWithPersistence(
-    request: TryOnRequest,
-    persistence: TryOnPersistence,
-  ): Promise<GenerateTryOnOutcome> {
-    const garment = await persistence.garmentRepository.findById(request.garmentId);
+    const garment = await this.garmentCatalog.findActiveById(request.garmentId);
     if (!garment) {
-      // No podemos resolver la tienda/prenda: degradamos a mock sin persistencia.
-      throw new Error('garment-not-found');
+      throw new AppError('La prenda seleccionada no está disponible.', 404);
     }
 
-    const requestId = await persistence.tryOnRequestRepository.create({
-      storeId: garment.storeId,
-      garmentId: garment.id,
-      status: 'processing',
-      provider: 'mock',
-      providerModel: 'mock',
-      sessionId: request.sessionId,
-      photoMime: request.userPhoto.mimeType,
-      photoSizeBytes: request.userPhoto.sizeBytes,
-    });
+    let requestId = createRequestId();
+    let wasPersisted = false;
 
-    const result = await this.aiImageProvider.generateTryOnImage(request);
+    if (this.persistence && garment.storeId) {
+      try {
+        requestId = await this.persistence.tryOnRequestRepository.create({
+          storeId: garment.storeId,
+          garmentId: garment.id,
+          status: 'processing',
+          provider: this.aiImageProvider.name,
+          providerModel: this.aiImageProvider.model,
+          sessionId: request.sessionId,
+          photoMime: request.userPhoto.mimeType,
+          photoSizeBytes: request.userPhoto.sizeBytes,
+        });
+        wasPersisted = true;
+      } catch (error) {
+        // La persistencia no debe causar una segunda llamada al proveedor.
+        logSafeWarning('no se pudo crear try_on_request; continúa sin persistencia', error);
+      }
+    }
+
+    let result;
+    try {
+      result = await this.aiImageProvider.generateTryOnImage({
+        userPhoto: request.userPhoto,
+        garmentImageUrl: garment.imageUrl,
+        garmentCategory: garment.category,
+        optionalPrompt: request.optionalPrompt,
+      });
+    } catch (error) {
+      logSafeWarning('el proveedor lanzó un error inesperado', error);
+      if (wasPersisted && this.persistence) {
+        await this.safeComplete(this.persistence, requestId, 'failed', {
+          errorMessage: 'No pudimos generar la prueba virtual.',
+        });
+      }
+      return {
+        requestId,
+        status: 'error',
+        message: 'No pudimos generar la prueba virtual. Intentá de nuevo más tarde.',
+      };
+    }
 
     if (result.status === 'success') {
-      // El mock no genera archivo real -> result_image_path queda null.
-      await this.safeComplete(persistence, requestId, 'succeeded', { resultImagePath: null });
-      await this.safeTrack(persistence, 'generation_succeeded', request, garment.storeId, requestId);
+      if (wasPersisted && this.persistence && garment.storeId) {
+        await this.safeComplete(this.persistence, requestId, 'succeeded', {
+          resultImagePath: null,
+          providerRequestId: result.providerRequestId,
+        });
+        await this.safeTrack(
+          this.persistence,
+          'generation_succeeded',
+          request,
+          garment.storeId,
+          requestId,
+        );
+      }
 
       return {
         requestId,
@@ -105,20 +104,37 @@ export class GenerateTryOnUseCase {
       };
     }
 
-    await this.safeComplete(persistence, requestId, 'failed', {
-      errorMessage: 'No pudimos generar la prueba virtual.',
-    });
-    await this.safeTrack(persistence, 'generation_failed', request, garment.storeId, requestId);
+    if (wasPersisted && this.persistence && garment.storeId) {
+      await this.safeComplete(this.persistence, requestId, 'failed', {
+        errorMessage: result.message,
+        providerRequestId: result.providerRequestId,
+      });
+      await this.safeTrack(
+        this.persistence,
+        'generation_failed',
+        request,
+        garment.storeId,
+        requestId,
+      );
+    }
 
-    return { requestId, status: 'error', message: result.message };
+    return {
+      requestId,
+      status: 'error',
+      message: result.message,
+      retryAfterMs: result.retryAfterMs,
+    };
   }
 
-  /** Actualiza el estado final sin romper la respuesta si Supabase falla. */
   private async safeComplete(
     persistence: TryOnPersistence,
     requestId: string,
     outcome: 'succeeded' | 'failed',
-    payload: { resultImagePath?: string | null; errorMessage?: string | null },
+    payload: {
+      resultImagePath?: string | null;
+      providerRequestId?: string | null;
+      errorMessage?: string | null;
+    },
   ): Promise<void> {
     try {
       if (outcome === 'succeeded') {
@@ -131,7 +147,6 @@ export class GenerateTryOnUseCase {
     }
   }
 
-  /** Inserta un evento de analítica sin romper la respuesta si Supabase falla. */
   private async safeTrack(
     persistence: TryOnPersistence,
     eventType: AnalyticsEventType,
@@ -139,7 +154,6 @@ export class GenerateTryOnUseCase {
     storeId: string,
     requestId: string,
   ): Promise<void> {
-    // session_id es NOT NULL en la tabla: si no hay sessionId, no registramos.
     if (!request.sessionId) {
       return;
     }
@@ -157,11 +171,7 @@ export class GenerateTryOnUseCase {
   }
 }
 
-/**
- * Log de warning seguro: solo un mensaje corto y, a lo sumo, el message del
- * error. Nunca imágenes, buffers ni datos sensibles.
- */
 function logSafeWarning(context: string, error: unknown): void {
   const detail = error instanceof Error ? error.message : 'desconocido';
-  console.warn(`[try-on] ${context} (${detail})`);
+  console.warn(`[try-on] ${context} (${detail.slice(0, 200)})`);
 }

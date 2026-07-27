@@ -29,6 +29,7 @@ function toGarment(row: GarmentRow): Garment {
 
 const COLUMNS =
   'id, store_id, name, category, color, description, image_path, is_active, sort_order';
+const ACTIVE_WITH_STORE_COLUMNS = `${COLUMNS}, stores!inner(is_active)`;
 
 /**
  * Acceso a la tabla `garments` y resolución de URLs públicas del bucket de
@@ -67,6 +68,26 @@ export class GarmentRepository {
       throw error;
     }
     return data ? toGarment(data as GarmentRow) : null;
+  }
+
+  /**
+   * Resuelve una prenda cobrable solo si tanto ella como su tienda siguen
+   * activas. El filtro es explícito porque este repositorio usa service_role y
+   * por eso no depende de RLS para aplicar esta regla de negocio.
+   */
+  async findActiveWithActiveStoreById(id: string): Promise<Garment | null> {
+    const { data, error } = await this.client
+      .from('garments')
+      .select(ACTIVE_WITH_STORE_COLUMNS)
+      .eq('id', id)
+      .eq('is_active', true)
+      .eq('stores.is_active', true)
+      .maybeSingle();
+
+    if (error) {
+      throw error;
+    }
+    return data ? toGarment(data as unknown as GarmentRow) : null;
   }
 
   /**

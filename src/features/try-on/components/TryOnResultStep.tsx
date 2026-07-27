@@ -19,7 +19,7 @@ export function TryOnResultStep({ garment, result, onTryAnother }: TryOnResultSt
       <div className="overflow-hidden rounded-2xl bg-sand-100">
         <img
           src={result.resultImageUrl ?? garment.imageUrl}
-          alt={`Resultado simulado de cómo te quedaría ${garment.name}`}
+          alt={`Resultado virtual de cómo te quedaría ${garment.name}`}
           className="max-h-[55vh] w-full object-contain"
         />
       </div>

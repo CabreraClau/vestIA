@@ -19,6 +19,7 @@ export function PhotoUploadStep({
   onSubmit,
   canSubmit,
 }: PhotoUploadStepProps) {
+  const usesBackend = import.meta.env.VITE_TRY_ON_MODE === 'backend';
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -94,7 +95,9 @@ export function PhotoUploadStep({
       )}
 
       <p className="rounded-xl bg-sand-100 px-4 py-3 text-xs leading-relaxed text-ink/60">
-        En esta demo tu foto no se guarda ni se sube a ningún servidor.
+        {usesBackend
+          ? 'Tu foto puede enviarse temporalmente al proveedor de IA para generar el resultado. MiVestimenta no guarda la foto original.'
+          : 'En el modo demo tu foto no se guarda ni se sube a ningún servidor.'}
       </p>
 
       <Button variant="primary" fullWidth size="lg" disabled={!canSubmit} onClick={onSubmit}>

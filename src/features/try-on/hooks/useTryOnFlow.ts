@@ -12,6 +12,7 @@ interface UseTryOnFlowResult {
   previewUrl: string | null;
   result: TryOnResult | null;
   errorMessage: string | null;
+  retryAfterMs: number;
   selectPhoto: (file: File | null) => void;
   submit: (garment: Garment) => Promise<void>;
   reset: () => void;
@@ -34,9 +35,26 @@ export function useTryOnFlow(): UseTryOnFlowResult {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [result, setResult] = useState<TryOnResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryAfterMs, setRetryAfterMs] = useState(0);
 
   // Mantenemos la URL actual en una ref para poder revocarla sin recrear callbacks.
   const previewUrlRef = useRef<string | null>(null);
+  // Cierra la ventana entre el click y el siguiente render de React.
+  const submitInFlightRef = useRef(false);
+  const retryAvailableAtRef = useRef(0);
+  const isCoolingDown = retryAfterMs > 0;
+
+  useEffect(() => {
+    if (!isCoolingDown) {
+      return;
+    }
+
+    const updateRemaining = () => {
+      setRetryAfterMs(Math.max(0, retryAvailableAtRef.current - Date.now()));
+    };
+    const intervalId = window.setInterval(updateRemaining, 250);
+    return () => window.clearInterval(intervalId);
+  }, [isCoolingDown]);
 
   const revokePreview = useCallback(() => {
     if (previewUrlRef.current) {
@@ -88,12 +106,17 @@ export function useTryOnFlow(): UseTryOnFlowResult {
 
   const submit = useCallback(
     async (garment: Garment) => {
+      if (submitInFlightRef.current || Date.now() < retryAvailableAtRef.current) {
+        return;
+      }
+
       if (!selectedFile) {
         setStatus('idle');
         setErrorMessage('Primero subí una foto para generar tu prueba virtual.');
         return;
       }
 
+      submitInFlightRef.current = true;
       setStatus('generating');
       setErrorMessage(null);
 
@@ -105,6 +128,9 @@ export function useTryOnFlow(): UseTryOnFlowResult {
         });
 
         if (tryOnResult.status === 'error') {
+          const cooldownMs = Math.max(0, tryOnResult.retryAfterMs ?? 0);
+          retryAvailableAtRef.current = Date.now() + cooldownMs;
+          setRetryAfterMs(cooldownMs);
           setStatus('error');
           setErrorMessage(tryOnResult.message);
           return;
@@ -115,6 +141,8 @@ export function useTryOnFlow(): UseTryOnFlowResult {
       } catch {
         setStatus('error');
         setErrorMessage('Ocurrió un error inesperado. Probá de nuevo en unos segundos.');
+      } finally {
+        submitInFlightRef.current = false;
       }
     },
     [selectedFile],
@@ -126,6 +154,8 @@ export function useTryOnFlow(): UseTryOnFlowResult {
     setPreviewUrl(null);
     setResult(null);
     setErrorMessage(null);
+    retryAvailableAtRef.current = 0;
+    setRetryAfterMs(0);
     setStatus('idle');
   }, [revokePreview]);
 
@@ -137,6 +167,7 @@ export function useTryOnFlow(): UseTryOnFlowResult {
     previewUrl,
     result,
     errorMessage,
+    retryAfterMs,
     selectPhoto,
     submit,
     reset,

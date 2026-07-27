@@ -17,7 +17,6 @@ export interface UserPhoto {
 export interface TryOnRequest {
   userPhoto: UserPhoto;
   garmentId: string;
-  garmentImageUrl: string;
   optionalPrompt?: string;
   /** Identificador anónimo de sesión del cliente (para correlacionar el funnel). */
   sessionId?: string;

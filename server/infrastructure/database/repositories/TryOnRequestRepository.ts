@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type TryOnRequestStatus = 'pending' | 'processing' | 'succeeded' | 'failed';
-export type TryOnProvider = 'mock' | 'external';
+export type TryOnProvider = 'mock' | 'fal';
 
 export interface CreateTryOnRequestInput {
   storeId: string;

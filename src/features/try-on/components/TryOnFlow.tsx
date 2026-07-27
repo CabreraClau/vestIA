@@ -14,7 +14,8 @@ interface TryOnFlowProps {
  * Toda la lógica vive en useTryOnFlow; aquí solo decidimos qué paso mostrar.
  */
 export function TryOnFlow({ garment }: TryOnFlowProps) {
-  const { status, previewUrl, result, errorMessage, selectPhoto, submit, reset } = useTryOnFlow();
+  const { status, previewUrl, result, errorMessage, retryAfterMs, selectPhoto, submit, reset } =
+    useTryOnFlow();
 
   if (status === 'generating') {
     return <GeneratingStep />;
@@ -32,10 +33,22 @@ export function TryOnFlow({ garment }: TryOnFlowProps) {
           {errorMessage ?? 'Ocurrió un error inesperado.'}
         </p>
         <div className="flex flex-col gap-3">
-          <Button variant="primary" fullWidth onClick={() => submit(garment)}>
-            Reintentar
+          <Button
+            variant="primary"
+            fullWidth
+            disabled={retryAfterMs > 0}
+            onClick={() => submit(garment)}
+          >
+            {retryAfterMs > 0
+              ? `Reintentar en ${Math.ceil(retryAfterMs / 1_000)} s`
+              : 'Reintentar'}
           </Button>
-          <Button variant="secondary" fullWidth onClick={reset}>
+          <Button
+            variant="secondary"
+            fullWidth
+            disabled={retryAfterMs > 0}
+            onClick={reset}
+          >
             Empezar de nuevo
           </Button>
         </div>

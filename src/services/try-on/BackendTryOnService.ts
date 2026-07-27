@@ -30,8 +30,6 @@ export class BackendTryOnService implements TryOnService {
     const formData = new FormData();
     formData.append('userPhoto', request.userPhoto);
     formData.append('garmentId', request.garmentId);
-    formData.append('garmentImageUrl', request.garmentImageUrl);
-    formData.append('sessionId', getAnonymousSessionId());
     if (request.optionalPrompt) {
       formData.append('optionalPrompt', request.optionalPrompt);
     }
@@ -39,15 +37,23 @@ export class BackendTryOnService implements TryOnService {
     try {
       const response = await fetch(`${this.apiUrl}/api/try-on`, {
         method: 'POST',
+        headers: {
+          'X-Session-Id': getAnonymousSessionId(),
+        },
         body: formData,
       });
 
       const data = (await response.json()) as BackendResponse;
 
+      if (data.status !== 'success' && data.status !== 'error') {
+        throw new Error('invalid-backend-response');
+      }
+
       return {
         status: data.status,
         resultImageUrl: data.resultImageUrl,
         message: data.message,
+        retryAfterMs: parseRetryAfterMs(response.headers.get('Retry-After')),
       };
     } catch {
       return {
@@ -57,4 +63,13 @@ export class BackendTryOnService implements TryOnService {
       };
     }
   }
+}
+
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) {
+    return undefined;
+  }
+
+  const seconds = Number(header);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds * 1_000) : undefined;
 }

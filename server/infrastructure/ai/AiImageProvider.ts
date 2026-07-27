@@ -1,5 +1,16 @@
-import type { TryOnRequest } from '../../domain/try-on/TryOnRequest.js';
+import type { GarmentCategory } from '../../domain/garment/Garment.js';
+import type { UserPhoto } from '../../domain/try-on/TryOnRequest.js';
 import type { TryOnResult } from '../../domain/try-on/TryOnResult.js';
+
+export type AiProviderName = 'mock' | 'fal';
+
+/** Datos ya validados y resueltos por el backend antes de llamar al proveedor. */
+export interface AiTryOnInput {
+  userPhoto: UserPhoto;
+  garmentImageUrl: string;
+  garmentCategory: GarmentCategory;
+  optionalPrompt?: string;
+}
 
 /**
  * Puerto de infraestructura para generar la imagen de prueba virtual.
@@ -9,5 +20,7 @@ import type { TryOnResult } from '../../domain/try-on/TryOnResult.js';
  * aplicación ni los controllers.
  */
 export interface AiImageProvider {
-  generateTryOnImage(input: TryOnRequest): Promise<TryOnResult>;
+  readonly name: AiProviderName;
+  readonly model: string;
+  generateTryOnImage(input: AiTryOnInput): Promise<TryOnResult>;
 }
